@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+/* Crumb palette: keep in sync with app/tailwind.config.js */
+@theme inline {
+  --color-background: #fbf7f0;
+  --color-card: #ffffff;
+  --color-foreground: #2b1d14;
+  --color-muted: #7a6a5d;
+  --color-accent: #c2522d;
+  --color-success: #5b7f5a;
+  --color-warning: #c98a1b;
+  --font-sans: var(--font-manrope);
+  --font-serif: var(--font-fraunces);
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-manrope), system-ui, sans-serif;
+}
