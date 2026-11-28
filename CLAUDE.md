@@ -64,15 +64,50 @@ Fonts: **Fraunces** for display and headings, **Manrope** for body and UI.
 ## Web stack (`web/`)
 
 - Next.js 16, App Router, `src/` directory, Tailwind v4.
-- API routes are in `web/src/app/api/*/route.ts`. `GET /api/health` exists as a connectivity check.
+- **Backend:** route handlers in `web/src/app/api/*/route.ts`. Every route, with request and response shapes and error codes, is documented in [`web/API.md`](web/API.md). Keep it in sync when a route changes.
+- **Shared server code** in `web/src/lib/`:
+  - `supabase-server.ts`: service-role client (server only).
+  - `ai/models.ts`: **every AI model name**; change models here only.
+  - `ai/client.ts`: Spur client, with a 20 s timeout and one retry on the fallback model.
+  - `ai/vision.ts` and `ai/suggest.ts`: the two AI tasks.
+  - `matching.ts`: AI names to the price list.
+  - `draft.ts`, `duplicates.ts`, `report.ts`: drafts, duplicate checks and the weekly numbers.
+  - `seed.ts`: demo data.
+  - `time.ts`: America/Toronto day boundaries.
+  - `http.ts`: JSON errors and zod parsing.
+- Wrap every route handler in `route(...)` from `lib/http.ts`. Validate input with zod. Throw `ApiError` for expected failures. Only return 2xx after the database confirmed the write.
+- AI rules:
+  - `spur-vision` is the only Spur model that reads images. Photos must be shrunk to fit Spur's 32k-token limit (`lib/image.ts`).
+  - Do not send the price list to the vision model: it forces wrong matches.
+  - Avoid `spur-glm-5-3` and `spur-auto`/`hari-rlm`; they are overloaded.
+- CORS for browsers is in `web/src/proxy.ts` (Next 16's name for middleware).
+- **Do not build UI in `web/` or `app/`** unless asked. The UI is designed separately against `web/API.md`.
+
+## Database (Supabase)
+
+- Schema is in `supabase/schema.sql` (idempotent; run it in the Supabase SQL Editor). Tables: `shops`, `items` (price list), `waste_logs` (one row per item line; rows from one photo share `photo_path`).
+- Changes to an existing database go in `supabase/migrations/NNN_name.sql` (also idempotent, ending with a status `select`). Fold the same change into `schema.sql` for fresh installs.
+- Money columns end in `_cents` (integer, CAD). `items.price_cents` is the item's unit **cost to the café**. `waste_logs.total_cost_cents` is generated and is `NULL` when quantity or price is unknown.
+- `items.price_updated_at` is set by a trigger when `price_cents` changes. A price is "stale" after 90 days.
+- `waste_logs` columns:
+  - `ai_confidence`: 0 to 1; NULL if entered by hand.
+  - `confirmed_by_person`: boolean; true together with `confirmed_at`; false/NULL = draft.
+  - `duplicate_of`: exclude from totals.
+  - `unit_price_cents`: price at the time of logging.
+- Every table has `is_sample`; show "Sample" for those rows. The demo shop is "Maple Street Bakery". `npm run seed` or `POST /api/demo/reset` rebuilds it.
+- RLS is on with no policies. Only the web backend accesses the database, with `SUPABASE_SERVICE_ROLE_KEY` in `web/.env.local` / Vercel. Never put Supabase keys in `app/`.
+- Photos go in the private `photos` bucket at `<shop_id>/<uuid>.jpg`. The backend hands the app short-lived signed URLs.
 
 ## Commands
 
 ```bash
 # web
-cd web && npm run dev      # http://localhost:3000
+cd web && npm run dev       # http://localhost:3000
 cd web && npm run build
 cd web && npm run lint
+cd web && npm run typecheck
+cd web && npm run seed      # (re)create the sample shop + 3 weeks of logs
+cd web && npm test          # unit + simulated failures + live tests (live ones need web/.env.local)
 
 # app
 cd app && npx expo start   # scan QR with Expo Go
@@ -82,4 +117,5 @@ cd app && npx expo-doctor
 
 ## Status
 
-Placeholder only: web home page and app home screen. Do not build other screens until asked.
+- Backend API: built and tested (see `web/API.md`).
+- UI: placeholder only (web home page, app home screen). Do not build other screens until asked.
